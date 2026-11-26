@@ -87,7 +87,7 @@ PHPStan runs at level max on the module and its tests.
 | F7–F9 | Webhook repeated / for another module's id / for a draft | `204`, nothing changes (a draft is logged as a warning) |
 | F10 | Unknown or malformed id | `404` |
 | F11 | Webhook is the first request a fresh application handles | the listener still runs |
-| F12 | Notifier throws and the revert fails too | `502`, stays `sending`, critical log |
+| F12 | Notifier throws and the revert, or its verification, fails too | `502`; status unknown, check it before recovery; critical log |
 | F13 | Process dies between committing `sending` and notifying | stays `sending`; recovered manually |
 | F14 | Provider times out with an unknown outcome | handled as F5; a resend may email twice |
 

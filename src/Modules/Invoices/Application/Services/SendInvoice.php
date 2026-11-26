@@ -66,8 +66,9 @@ final readonly class SendInvoice
      * Only this service moves an invoice from sending back to draft, so a lost compare-and-set
      * should mean the delivery webhook already marked it sent-to-client (F6): that is checked by
      * re-reading, and only then is the send reported as successful. Any other state reports the
-     * original notifier failure. If the compensation itself fails, the invoice stays sending and
-     * the original notifier failure is reported (F12).
+     * original notifier failure. If the compensation itself fails, or the re-read that verifies a
+     * lost revert fails, the persisted status is unknown: a critical log says it must be checked
+     * before recovery, and the original notifier failure is reported (F12).
      *
      * @throws InvoiceDeliveryFailed
      */
@@ -83,7 +84,7 @@ final readonly class SendInvoice
             $reverted = $this->invoices->changeStatus($invoice, StatusEnum::Sending);
         } catch (Throwable $compensationFailure) {
             $this->logger->critical(
-                'Sending invoice failed and reverting it to draft failed too; it stays "sending".',
+                'Sending invoice failed and the revert to draft could not be confirmed; check the persisted status before recovery.',
                 $context + ['compensation_exception' => $compensationFailure],
             );
 
@@ -96,7 +97,16 @@ final readonly class SendInvoice
             throw InvoiceDeliveryFailed::forInvoice($invoice->id(), $notifierFailure);
         }
 
-        $current = $this->invoices->find($invoice->id());
+        try {
+            $current = $this->invoices->find($invoice->id());
+        } catch (Throwable $readFailure) {
+            $this->logger->critical(
+                'Sending invoice failed, the revert to draft lost a race and the outcome could not be read; check the persisted status before recovery.',
+                $context + ['read_exception' => $readFailure],
+            );
+
+            throw InvoiceDeliveryFailed::forInvoice($invoice->id(), $notifierFailure);
+        }
 
         if ($current?->status() !== StatusEnum::SentToClient) {
             $this->logger->error(

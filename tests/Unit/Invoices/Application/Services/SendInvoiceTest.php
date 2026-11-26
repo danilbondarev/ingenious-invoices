@@ -224,6 +224,33 @@ final class SendInvoiceTest extends TestCase
         self::assertSame($databaseFailure, $critical[0]['context']['compensation_exception'] ?? null);
     }
 
+    /** F12: the revert lost a race, and re-reading to verify the outcome failed too. */
+    public function testFailedVerificationReadIsLoggedAsCriticalAndTheNotifierFailureIsReported(): void
+    {
+        $id = $this->storedInvoice(StatusEnum::Draft, self::line(1, 100));
+        $notifierFailure = new RuntimeException('Mail provider unavailable');
+        $readFailure = new RuntimeException('Database unavailable');
+        $this->notifier->whileNotifying(function () use ($id, $readFailure): void {
+            $this->invoices->changeStatusConcurrently($id, StatusEnum::SentToClient);
+            $this->invoices->beforeNextFind(static fn (): never => throw $readFailure);
+        });
+        $this->notifier->failWith($notifierFailure);
+
+        try {
+            $this->sendInvoice->handle($id);
+            self::fail('Expected the send to fail.');
+        } catch (InvoiceDeliveryFailed $e) {
+            self::assertSame($notifierFailure, $e->getPrevious());
+        }
+
+        self::assertSame([], $this->logger->recordsAt(LogLevel::WARNING));
+        $critical = $this->logger->recordsAt(LogLevel::CRITICAL);
+        self::assertCount(1, $critical);
+        self::assertSame($id->toString(), $critical[0]['context']['invoice_id'] ?? null);
+        self::assertSame($notifierFailure, $critical[0]['context']['exception'] ?? null);
+        self::assertSame($readFailure, $critical[0]['context']['read_exception'] ?? null);
+    }
+
     /** ADR-4: "sending" is committed before notify(), so an early webhook is not lost. */
     public function testDeliveryConfirmedWhileNotifyingIsAccepted(): void
     {

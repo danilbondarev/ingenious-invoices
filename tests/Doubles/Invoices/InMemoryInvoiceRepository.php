@@ -25,6 +25,9 @@ final class InMemoryInvoiceRepository implements Countable, InvoiceRepositoryInt
     /** @var (Closure(): mixed)|null */
     private ?Closure $beforeNextStatusChange = null;
 
+    /** @var (Closure(): mixed)|null */
+    private ?Closure $beforeNextFind = null;
+
     public function add(Invoice $invoice): void
     {
         $this->invoices[$invoice->id()->toString()] = clone $invoice;
@@ -32,6 +35,13 @@ final class InMemoryInvoiceRepository implements Countable, InvoiceRepositoryInt
 
     public function find(UuidInterface $id): ?Invoice
     {
+        $work = $this->beforeNextFind;
+        $this->beforeNextFind = null;
+
+        if ($work !== null) {
+            $work();
+        }
+
         $stored = $this->invoices[$id->toString()] ?? null;
 
         return $stored === null ? null : clone $stored;
@@ -75,6 +85,16 @@ final class InMemoryInvoiceRepository implements Countable, InvoiceRepositoryInt
     public function beforeNextStatusChange(Closure $concurrentWork): void
     {
         $this->beforeNextStatusChange = $concurrentWork;
+    }
+
+    /**
+     * Runs $work once, right before the next find(): for example a read that fails.
+     *
+     * @param  Closure(): mixed  $work
+     */
+    public function beforeNextFind(Closure $work): void
+    {
+        $this->beforeNextFind = $work;
     }
 
     public function count(): int

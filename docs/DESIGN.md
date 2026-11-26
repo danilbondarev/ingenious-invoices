@@ -122,8 +122,9 @@ returns `502`. Only `SendInvoice` moves an invoice from `sending` back to `draft
 compare-and-set loses, the webhook has already moved the invoice to `sent-to-client` (e.g. the
 provider timed out but delivered): a warning is logged and the send is reported as successful
 (`200` with the delivered invoice), because the API must not report failure for a delivered
-invoice. If the compensation itself fails (e.g. the database is unavailable), a critical log
-records both errors, the invoice stays `sending`, and the API returns `502` for the original
+invoice. If the compensation itself fails (e.g. the database is unavailable), or the re-read that
+verifies a lost revert fails, the persisted status is unknown: a critical log records the errors
+and says to check the status before recovery, and the API returns `502` for the original
 notifier failure. Known trade-off: if the failure is ambiguous (the provider accepted the email
 but the call timed out) and the webhook has not arrived yet, the invoice goes back to draft and a
 retry emails the customer twice. The same trade-off covers a webhook that loses the race to the
@@ -181,7 +182,7 @@ total_price`.
 | F9 | Webhook for draft invoice | `204`, stays draft, warning logged | Feature |
 | F10 | Unknown invoice id on view / send | `404` | Feature |
 | F11 | Webhook arrives in a fresh application where no Invoices service was resolved | listener still runs, invoice moves to `sent-to-client` | Feature: insert a `sending` invoice via `DB::table`, boot a fresh application through the HTTP kernel (as `public/index.php` does), `$this->restoreInMemoryDatabase()` (re-attach the `:memory:` PDO), send the delivered webhook through that kernel, assert `sent-to-client`. Not `refreshApplication()`: tests boot through the console kernel, which loads every deferred provider and would hide the bug. Must go red if `InvoiceServiceProvider` is deferred or the listener is not registered explicitly. |
-| F12 | Notifier throws and reverting to draft fails too | `502` for the notifier error, stays `sending`, critical log with both errors | Application |
+| F12 | Notifier throws and the revert to draft (or the re-read that verifies a lost revert) fails too | `502` for the notifier error; the persisted status is unknown and must be checked before recovery; critical log with the errors | Application |
 | F13 | Process dies after `sending` is committed, before or during `notify()` | invoice stays `sending`; the customer may or may not have been notified; nothing retries it | Not automated: manual recovery below |
 | F14 | Provider times out and the outcome is unknown | treated as a failure (F5): back to draft, `502`. If the provider did deliver, its later webhook for the draft is ignored (F9) and a resend emails the customer twice | Application (the F5 and F9 paths) |
 
