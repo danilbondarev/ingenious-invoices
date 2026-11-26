@@ -10,7 +10,7 @@ use Modules\Notifications\Api\Data\NotifyData;
 use Modules\Notifications\Api\NotificationFacadeInterface;
 
 /**
- * Anti-corruption layer (ADR-7): the only class that knows the Notifications API. The invoice id
+ * Anti-corruption layer (ADR-7): the only outbound integration point with Notifications. The invoice id
  * is the resource id, which the delivery webhook later hands back to ConfirmInvoiceDelivery.
  */
 final readonly class NotificationFacadeInvoiceNotifier implements InvoiceNotifierInterface

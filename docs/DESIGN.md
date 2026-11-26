@@ -60,10 +60,11 @@ Dependency rules (enforced by `vendor/bin/phparkitect check`, rules in `phparkit
 they apply to `Modules\Invoices` only, since Notifications is not ours to change):
 - `Domain` → nothing except `Ramsey\Uuid` and PHP core.
 - `Application` → `Domain`, `Ramsey\Uuid` and `Psr\Log` only (the logger is needed for ADR-5).
-- The boundary with Notifications has exactly two crossings, both in `Infrastructure`.
+- The boundary with Notifications has three crossings, all in `Infrastructure`.
   **Outbound:** `NotificationFacadeInvoiceNotifier`, the adapter behind
   `InvoiceNotifierInterface`, calls `NotificationFacadeInterface::notify(NotifyData)`.
-  **Inbound:** `WebhookDeliveredListener` handles the public `WebhookDeliveredEvent`. No
+  **Inbound:** `WebhookDeliveredListener` handles the public `WebhookDeliveredEvent`.
+  **Registration:** `InvoiceServiceProvider` registers that listener for the event. No
   Invoices class references `Modules\Notifications\Application|Infrastructure|Presentation`.
 - `Presentation` → `Application` (+ `Domain` read types); never `Infrastructure`.
 
@@ -127,9 +128,11 @@ verifies a lost revert fails, the persisted status is unknown: a critical log re
 and says to check the status before recovery, and the API returns `502` for the original
 notifier failure. Known trade-off: if the failure is ambiguous (the provider accepted the email
 but the call timed out) and the webhook has not arrived yet, the invoice goes back to draft and a
-retry emails the customer twice. The same trade-off covers a webhook that loses the race to the
-compensation: it finds a draft and is ignored with a warning (F9), so a delivered invoice stays
-draft until it is corrected by hand (§7). Accepted for this scope. Production alternative:
+retry emails the customer twice. The same trade-off covers a webhook that races the
+compensation: one that read `sending` and then lost the compare-and-set logs "status changed
+concurrently"; one that arrives after the revert finds a draft and is ignored with a warning
+(F9). The outcome is the same: a delivered invoice stays draft until it is corrected by hand (§7).
+Accepted for this scope. Production alternative:
 transactional outbox + retries (see §8).
 
 **ADR-6 Tolerant, idempotent listener.** Unknown UUID → ignored (debug log, it may belong to
@@ -138,8 +141,9 @@ listener never throws for these cases.
 
 **ADR-7 Anti-corruption layer.** The Application layer depends on its own
 `InvoiceNotifierInterface`; one Infrastructure adapter translates it to `NotifyData`. Invoices
-has two integration points with Notifications, both in Infrastructure: that outbound adapter and
-the inbound `WebhookDeliveredListener`. Swapping the notification module touches those two.
+touches Notifications in three places, all in Infrastructure: that outbound adapter, the inbound
+`WebhookDeliveredListener`, and `InvoiceServiceProvider`, which registers the listener for
+`WebhookDeliveredEvent`. Swapping the notification module touches those three.
 
 **ADR-8 Eloquent stays in Infrastructure.** The aggregate is a plain PHP object; Eloquent
 models are a persistence detail mapped by the repository. Chosen over Active-Record-as-domain

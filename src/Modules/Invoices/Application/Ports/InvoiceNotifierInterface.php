@@ -8,8 +8,8 @@ use Modules\Invoices\Domain\Models\Invoice;
 
 /**
  * What Invoices needs from "some notifier" (ADR-7). One Infrastructure adapter translates it to
- * the Notifications module; swapping that module touches this adapter and the inbound webhook
- * listener.
+ * the Notifications module; swapping that module touches this adapter, the inbound webhook
+ * listener and the service provider that registers it.
  */
 interface InvoiceNotifierInterface
 {

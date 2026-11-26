@@ -21,8 +21,8 @@ docker compose exec app php artisan test    # tests, on in-memory SQLite
 
 The API is on `http://localhost` ([DESIGN.md §6](docs/DESIGN.md#6-api)). In PhpStorm,
 [docs/api.http](docs/api.http) runs the full flow (create → view → send → delivered webhook →
-view) and the main errors. Invoices come wrapped in `{"data": {...}}`. Every `/api` error is JSON
-whatever the `Accept` header: `{"message": "...", "errors"?: {...}}` with `APP_DEBUG=false`, where
+view) and the main errors. Invoices come wrapped in `{"data": {...}}`. JSON errors are guaranteed
+for `/api/*` routes, whatever the `Accept` header: `{"message": "...", "errors"?: {...}}` with `APP_DEBUG=false`, where
 `errors` appears only when request validation fails; debug mode adds `exception`, `file`, `line`
 and `trace`.
 
@@ -46,12 +46,14 @@ src/Modules/Invoices/
   Presentation/    controller, form request, JSON resource, routes
 ```
 
-The Notifications module is crossed in exactly two places, both in Infrastructure:
+The Notifications module is crossed in three places, all in Infrastructure:
 
 - **Outbound:** `NotificationFacadeInvoiceNotifier` implements our `InvoiceNotifierInterface` by
   calling `NotificationFacadeInterface::notify(NotifyData)`, with the invoice id as resource id.
 - **Inbound:** `WebhookDeliveredListener` handles the public `WebhookDeliveredEvent` and calls
-  `ConfirmInvoiceDelivery`. It runs synchronously, and its provider is not deferred (see F11).
+  `ConfirmInvoiceDelivery`. It runs synchronously.
+- **Registration:** `InvoiceServiceProvider` registers that listener for `WebhookDeliveredEvent`.
+  It is not deferred (see F11).
 
 phparkitect enforces the layering as class dependencies (it does not check function calls):
 - Domain depends only on itself and `ramsey/uuid`.
@@ -71,8 +73,8 @@ PHPStan runs at level max on the module and its tests.
 - **ADR-5** A notifier failure reverts the invoice to draft by compare-and-set and returns `502`.
   If delivery was confirmed meanwhile, the send returns `200` with the delivered invoice.
 - **ADR-6** The webhook listener never throws for an unknown id, a repeated webhook or a draft.
-- **ADR-7, ADR-8** Two integration points know Notifications (the outbound adapter and the inbound
-  listener); Eloquent stays in Infrastructure.
+- **ADR-7, ADR-8** Three Infrastructure classes know Notifications (the outbound adapter, the inbound
+  listener and the service provider that registers it); Eloquent stays in Infrastructure.
 
 ## 4. Failure modes ([DESIGN.md §7](docs/DESIGN.md#7-failure-mode-matrix), with manual recovery)
 
