@@ -1,0 +1,173 @@
+# Invoices API walkthrough for the JetBrains HTTP Client (PhpStorm, or the ijhttp CLI).
+# Start the app with ./start.sh first; it serves on http://localhost.
+# Run the requests top to bottom ("Run All Requests in File"): response handlers store the
+# created ids in invoiceId / emptyInvoiceId for the requests that follow, and check statuses.
+
+@host = http://localhost
+
+### 1. Create an invoice: 201, draft, totals computed by the domain
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customer": {"name": "Jane Doe", "email": "jane@example.com"},
+  "product_lines": [
+    {"name": "Widget", "quantity": 2, "unit_price": 1500},
+    {"name": "Gadget", "quantity": 1, "unit_price": 999}
+  ]
+}
+
+> {%
+    client.test("created as a draft", () => {
+        client.assert(response.status === 201, `expected 201, got ${response.status}`);
+        client.assert(response.body.data.status === "draft", "expected draft");
+        client.assert(response.body.data.total_price === 3999, "expected total_price 3999");
+    });
+    client.global.set("invoiceId", response.body.data.id);
+%}
+
+### 2. View it: 200, draft
+GET {{host}}/api/invoices/{{invoiceId}}
+Accept: application/json
+
+> {%
+    client.test("shown as a draft", () => {
+        client.assert(response.status === 200, `expected 200, got ${response.status}`);
+        client.assert(response.body.data.status === "draft", "expected draft");
+    });
+%}
+
+### 3. Send it: 202, sending (the customer is notified through the Notifications module)
+POST {{host}}/api/invoices/{{invoiceId}}/send
+Accept: application/json
+
+> {%
+    client.test("accepted for sending", () => {
+        client.assert(response.status === 202, `expected 202, got ${response.status}`);
+        client.assert(response.body.data.status === "sending", "expected sending");
+    });
+%}
+
+### 4. The provider confirms delivery through the Notifications webhook: 204
+# DummyDriver never calls the webhook itself, so this stands in for the provider.
+GET {{host}}/api/notification/hook/delivered/{{invoiceId}}
+
+> {%
+    client.test("webhook accepted", () => {
+        client.assert(response.status === 204, `expected 204, got ${response.status}`);
+    });
+%}
+
+### 5. View it again: 200, sent-to-client
+GET {{host}}/api/invoices/{{invoiceId}}
+Accept: application/json
+
+> {%
+    client.test("delivered", () => {
+        client.assert(response.status === 200, `expected 200, got ${response.status}`);
+        client.assert(response.body.data.status === "sent-to-client", "expected sent-to-client");
+    });
+%}
+
+### 6. Send it again: 409, it is no longer a draft
+POST {{host}}/api/invoices/{{invoiceId}}/send
+Accept: application/json
+
+> {%
+    client.test("conflict", () => {
+        client.assert(response.status === 409, `expected 409, got ${response.status}`);
+    });
+%}
+
+### 7. Invalid payload: 422 with one error per field
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customer": {"name": "", "email": "not-an-email"},
+  "product_lines": [{"name": "Widget", "quantity": -1, "unit_price": 100}]
+}
+
+> {%
+    client.test("validation errors", () => {
+        client.assert(response.status === 422, `expected 422, got ${response.status}`);
+        client.assert(response.body.errors["customer.name"] !== undefined, "expected customer.name error");
+        client.assert(response.body.errors["customer.email"] !== undefined, "expected customer.email error");
+        client.assert(response.body.errors["product_lines.0.quantity"] !== undefined, "expected quantity error");
+    });
+%}
+
+### 8. A client cannot choose the status: 422 (invoices are only created as drafts)
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "sent-to-client",
+  "customer": {"name": "Jane Doe", "email": "jane@example.com"}
+}
+
+> {%
+    client.test("status prohibited", () => {
+        client.assert(response.status === 422, `expected 422, got ${response.status}`);
+        client.assert(response.body.errors.status !== undefined, "expected status error");
+    });
+%}
+
+### 9. A draft without product lines can be created: 201
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customer": {"name": "Jane Doe", "email": "jane@example.com"},
+  "product_lines": []
+}
+
+> {%
+    client.test("empty draft created", () => {
+        client.assert(response.status === 201, `expected 201, got ${response.status}`);
+    });
+    client.global.set("emptyInvoiceId", response.body.data.id);
+%}
+
+### 10. ... but it cannot be sent: 422, not sendable
+POST {{host}}/api/invoices/{{emptyInvoiceId}}/send
+Accept: application/json
+
+> {%
+    client.test("not sendable", () => {
+        client.assert(response.status === 422, `expected 422, got ${response.status}`);
+    });
+%}
+
+### 11. Unknown invoice: 404
+GET {{host}}/api/invoices/11111111-1111-4111-8111-111111111111
+Accept: application/json
+
+> {%
+    client.test("not found", () => {
+        client.assert(response.status === 404, `expected 404, got ${response.status}`);
+    });
+%}
+
+### 12. Malformed id: 404 (the route only matches UUIDs)
+GET {{host}}/api/invoices/not-a-uuid
+Accept: application/json
+
+> {%
+    client.test("not found", () => {
+        client.assert(response.status === 404, `expected 404, got ${response.status}`);
+    });
+%}
+
+### 13. Webhook for an id that is not an invoice: 204, ignored (another module may own it)
+GET {{host}}/api/notification/hook/delivered/11111111-1111-4111-8111-111111111111
+
+> {%
+    client.test("ignored", () => {
+        client.assert(response.status === 204, `expected 204, got ${response.status}`);
+    });
+%}

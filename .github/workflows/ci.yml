@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Tests, static analysis, architecture, code style
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-php lists PHP 8.5 as stable; composer.json requires ^8.5.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # Tests run on in-memory SQLite (phpunit.xml); .env only supplies APP_KEY and defaults.
+      - name: Prepare environment
+        run: cp .env.example .env
+
+      - name: Tests
+        run: php artisan test
+
+      - name: Static analysis (PHPStan, level max)
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Architecture rules (phparkitect)
+        run: vendor/bin/phparkitect check
+
+      - name: Code style (Pint)
+        run: vendor/bin/pint --test
