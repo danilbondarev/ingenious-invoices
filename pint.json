@@ -1,0 +1,13 @@
+{
+    "preset": "laravel",
+    "rules": {
+        "php_unit_method_casing": {
+            "case": "camel_case"
+        }
+    },
+    "exclude": [
+        "src/Modules/Notifications",
+        "tests/Unit/Notification",
+        "tests/Feature/Notification"
+    ]
+}

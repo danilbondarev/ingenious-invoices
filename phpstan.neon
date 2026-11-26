@@ -1,0 +1,15 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: max
+
+    # Read model casts from the body of casts() (Laravel 11+ style) instead of only from
+    # the inherited array<string, string> return type, so enum casts are typed.
+    parseModelCastsMethod: true
+
+    # Only code we own. Notifications is an external contract (DESIGN.md §1) and is not analysed.
+    # PHPStan does not expand wildcards here, so each tests/<Suite>/Invoices directory is added
+    # when it is created.
+    paths:
+        - src/Modules/Invoices
