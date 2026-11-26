@@ -13,3 +13,4 @@ parameters:
     # when it is created.
     paths:
         - src/Modules/Invoices
+        - tests/Unit/Invoices
