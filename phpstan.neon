@@ -14,3 +14,5 @@ parameters:
     paths:
         - src/Modules/Invoices
         - tests/Unit/Invoices
+        - tests/Feature/Invoices
+        - tests/Doubles/Invoices
